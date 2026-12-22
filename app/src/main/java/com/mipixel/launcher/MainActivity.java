@@ -12,7 +12,6 @@ import android.appwidget.AppWidgetHost;
 import android.appwidget.AppWidgetHostView;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProviderInfo;
-import android.app.role.RoleManager;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -25,19 +24,15 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Insets;
-import android.graphics.Path;
 import android.graphics.Rect;
-import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
 import android.os.UserHandle;
 import android.provider.MediaStore;
-import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
@@ -99,6 +94,9 @@ public class MainActivity extends Activity {
     private LauncherApps launcherApps;
     private LinearLayout home, drawer;
     private GridView drawerGrid, dock, favoritesGrid;
+    private TextClock date;
+    private View searchBar;
+    private int settingsStamp;
     private EditText search;
     private GestureDetector gestures;
     private boolean drawerWasAtTop;
@@ -111,6 +109,7 @@ public class MainActivity extends Activity {
         getWindow().setDecorFitsSystemWindows(false);
         widgetHost = new AppWidgetHost(this, 1024);
         widgetManager = AppWidgetManager.getInstance(this);
+        settingsStamp = prefs.getInt("stamp", 0);
         setContentView(buildUi());
         loadApps();
         if (!prefs.getBoolean("seeded", false)) seedDock();
@@ -126,12 +125,19 @@ public class MainActivity extends Activity {
                     if (dy > dp(100) && drawerWasAtTop) { showDrawer(false); return true; }
                 } else if (dy < -dp(80)) {
                     showDrawer(true); return true;
-                } else if (dy > dp(80)) {
+                } else if (dy > dp(80) && prefs.getBoolean("swipeDown", true)) {
                     expandNotifications(); return true;
                 }
                 return false;
             }
         });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Los ajustes cambiaron: se reconstruye la pantalla.
+        if (settingsStamp != prefs.getInt("stamp", 0)) recreate();
     }
 
     @Override
@@ -181,7 +187,7 @@ public class MainActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
 
         home = column();
-        TextClock date = new TextClock(this);
+        date = new TextClock(this);
         date.setFormat12Hour("EEEE, d MMM");
         date.setFormat24Hour("EEEE, d MMM");
         date.setTextSize(22);
@@ -206,6 +212,7 @@ public class MainActivity extends Activity {
         home.addView(dock, dp1);
 
         LinearLayout bar = new LinearLayout(this);
+        searchBar = bar;
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackground(rounded(R.color.pill, 32));
         bar.addView(icon(R.drawable.ic_search));
@@ -299,9 +306,12 @@ public class MainActivity extends Activity {
     }
 
     private void applyColumns() {
-        int columns = prefs.getInt("columns", 4);
-        favoritesGrid.setNumColumns(columns);
-        drawerGrid.setNumColumns(columns);
+        favoritesGrid.setNumColumns(prefs.getInt("columns", 4));
+        drawerGrid.setNumColumns(prefs.getInt("drawerColumns", 4));
+        date.setVisibility(prefs.getBoolean("showDate", true) ? View.VISIBLE : View.GONE);
+        dock.setVisibility(prefs.getBoolean("showDock", true) ? View.VISIBLE : View.GONE);
+        searchBar.setVisibility(prefs.getBoolean("showBar", true) ? View.VISIBLE : View.GONE);
+        drawer.getBackground().setAlpha(255 * prefs.getInt("drawerOpacity", 100) / 100);
     }
 
     /** Hoja inferior redondeada: se usa para todos los menús. */
@@ -413,7 +423,7 @@ public class MainActivity extends Activity {
         all.clear();
         byKey.clear();
         for (LauncherActivityInfo info : launcherApps.getActivityList(null, Process.myUserHandle())) {
-            if (info.getComponentName().getPackageName().equals(getPackageName())) continue;
+            if (info.getComponentName().getClassName().equals(getClass().getName())) continue;
             App app = new App();
             app.component = info.getComponentName();
             app.key = app.component.flattenToString();
@@ -428,43 +438,11 @@ public class MainActivity extends Activity {
 
     /** Recorta los iconos adaptativos en círculo, como en Pixel. */
     private Drawable shaped(Drawable source) {
-        int size = dp(56);
-        Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(bitmap);
-        if (source instanceof AdaptiveIconDrawable) {
-            AdaptiveIconDrawable icon = (AdaptiveIconDrawable) source;
-            Path path = new Path();
-            if (prefs.getBoolean("squircle", false)) {
-                path.addRoundRect(0, 0, size, size, size * .32f, size * .32f, Path.Direction.CW);
-            } else {
-                path.addCircle(size / 2f, size / 2f, size / 2f, Path.Direction.CW);
-            }
-            canvas.clipPath(path);
-            int extra = size / 4;
-            Drawable mono = null;
-            // Iconos temáticos: solo Android 13+ y apps que incluyen icono monocromo.
-            if (Build.VERSION.SDK_INT >= 33 && prefs.getBoolean("themed", true)) {
-                mono = icon.getMonochrome();
-            }
-            Drawable[] layers;
-            if (mono != null) {
-                canvas.drawColor(getColor(R.color.pill));
-                mono = mono.mutate();
-                mono.setTint(getColor(R.color.on_pill));
-                layers = new Drawable[]{mono};
-            } else {
-                layers = new Drawable[]{icon.getBackground(), icon.getForeground()};
-            }
-            for (Drawable layer : layers) {
-                if (layer == null) continue;
-                layer.setBounds(-extra, -extra, size + extra, size + extra);
-                layer.draw(canvas);
-            }
-        } else {
-            source.setBounds(0, 0, size, size);
-            source.draw(canvas);
-        }
-        return new BitmapDrawable(getResources(), bitmap);
+        return Icons.shaped(this, prefs, source, iconPx());
+    }
+
+    private int iconPx() {
+        return dp(56 * prefs.getInt("iconSize", 100) / 100);
     }
 
     private static String plain(String s) {
@@ -597,14 +575,15 @@ public class MainActivity extends Activity {
         f.position = position;
         f.folder = new ArrayList<>();
         for (String k : folderKeys(entry)) if (byKey.containsKey(k)) f.folder.add(byKey.get(k));
-        int size = dp(56), mini = dp(20), gap = dp(5);
+        int size = iconPx(), mini = size * 36 / 100, gap = (size - mini * 2) * 3 / 10;
+        int step = size - gap * 2 - mini;
         Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
         GradientDrawable background = rounded(R.color.pill, 18);
         background.setBounds(0, 0, size, size);
         background.draw(canvas);
         for (int n = 0; n < Math.min(4, f.folder.size()); n++) {
-            int x = gap + (n % 2) * (mini + dp(6)), y = gap + (n / 2) * (mini + dp(6));
+            int x = gap + (n % 2) * step, y = gap + (n / 2) * step;
             Drawable icon = f.folder.get(n).icon.getConstantState().newDrawable().mutate();
             icon.setBounds(x, y, x + mini, y + mini);
             icon.draw(canvas);
@@ -835,41 +814,18 @@ public class MainActivity extends Activity {
     // ---------- Ajustes ----------
 
     private void showSettings() {
-        int columns = prefs.getInt("columns", 4);
-        boolean themed = prefs.getBoolean("themed", true);
-        boolean squircle = prefs.getBoolean("squircle", false);
         String[] items = {
+                "Ajustes de MiPixel",
                 "Añadir widget",
                 "Cambiar o quitar widgets",
-                "Cambiar fondo de pantalla",
-                themed ? "Iconos a todo color" : "Iconos temáticos",
-                squircle ? "Iconos redondos" : "Iconos cuadrados redondeados",
-                columns == 4 ? "Cuadrícula de 5 columnas" : "Cuadrícula de 4 columnas",
-                "Usar como launcher predeterminado"};
-        options("Personalizar", items, which -> {
-            if (which == 0) pickWidget();
-            else if (which == 1) manageWidgets();
-            else if (which == 2) start(Intent.createChooser(
+                "Cambiar fondo de pantalla"};
+        options("Inicio", items, which -> {
+            if (which == 0) start(new Intent(this, SettingsActivity.class));
+            else if (which == 1) pickWidget();
+            else if (which == 2) manageWidgets();
+            else start(Intent.createChooser(
                     new Intent(Intent.ACTION_SET_WALLPAPER), "Fondo de pantalla"));
-            else if (which == 6) makeDefault();
-            else {
-                if (which == 3) prefs.edit().putBoolean("themed", !themed).apply();
-                if (which == 4) prefs.edit().putBoolean("squircle", !squircle).apply();
-                if (which == 5) prefs.edit().putInt("columns", columns == 4 ? 5 : 4).apply();
-                applyColumns();
-                loadApps();
-                refresh();
-            }
         });
-    }
-
-    private void makeDefault() {
-        RoleManager roles = getSystemService(RoleManager.class);
-        if (roles.isRoleAvailable(RoleManager.ROLE_HOME) && !roles.isRoleHeld(RoleManager.ROLE_HOME)) {
-            startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_HOME), 1);
-        } else {
-            start(new Intent(Settings.ACTION_HOME_SETTINGS));
-        }
     }
 
     private void expandNotifications() {
@@ -938,9 +894,12 @@ public class MainActivity extends Activity {
             }
             App app = items.get(i);
             boolean inDock = parent == dock;
-            app.icon.setBounds(0, 0, dp(56), dp(56));
+            app.icon.setBounds(0, 0, iconPx(), iconPx());
             v.setCompoundDrawables(null, app.icon, null, null);
-            v.setText(inDock ? "" : app.label);
+            boolean showLabel = !inDock && prefs.getBoolean(
+                    parent == favoritesGrid ? "homeLabels" : "drawerLabels", true);
+            v.setTextSize(prefs.getInt("labelSize", 12));
+            v.setText(showLabel ? app.label : "");
             v.setContentDescription(app.label);
             v.setOnClickListener(x -> {
                 if (app.folder != null) { openFolder(app); return; }
