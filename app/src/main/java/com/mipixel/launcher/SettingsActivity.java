@@ -2,7 +2,6 @@ package com.mipixel.launcher;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.role.RoleManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.LauncherActivityInfo;
@@ -11,7 +10,6 @@ import android.graphics.Insets;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Process;
-import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
@@ -57,6 +55,10 @@ public class SettingsActivity extends Activity {
         title.setPadding(dp(8), dp(24), 0, dp(20));
         page.addView(title);
 
+        if (!Home.isDefault(this)) {
+            action("⚠ Activar MiPixel: los cambios se ven en el inicio", () -> Home.request(this));
+        }
+
         preview = new LinearLayout(this);
         preview.setGravity(Gravity.CENTER);
         preview.setPadding(0, dp(20), 0, dp(20));
@@ -85,7 +87,8 @@ public class SettingsActivity extends Activity {
         slider("Opacidad del fondo", "drawerOpacity", 60, 100, 100, "%");
 
         header("Sistema");
-        action("Launcher predeterminado", this::makeDefault);
+        action("Launcher predeterminado", () -> Home.request(this));
+        action("Ver la bienvenida", () -> startActivity(new Intent(this, WelcomeActivity.class)));
         action("Cambiar fondo de pantalla", () -> startActivity(Intent.createChooser(
                 new Intent(Intent.ACTION_SET_WALLPAPER), "Fondo de pantalla")));
     }
@@ -209,12 +212,9 @@ public class SettingsActivity extends Activity {
         r.setOnClickListener(v -> run.run());
     }
 
-    private void makeDefault() {
-        RoleManager roles = getSystemService(RoleManager.class);
-        if (roles.isRoleAvailable(RoleManager.ROLE_HOME) && !roles.isRoleHeld(RoleManager.ROLE_HOME)) {
-            startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_HOME), 1);
-        } else {
-            startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
-        }
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == Home.REQUEST && !Home.isDefault(this)) Home.openSettings(this);
     }
 }

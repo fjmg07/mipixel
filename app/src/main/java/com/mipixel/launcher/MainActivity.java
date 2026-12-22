@@ -97,6 +97,7 @@ public class MainActivity extends Activity {
     private TextClock date;
     private View searchBar;
     private int settingsStamp;
+    private TextView banner;
     private EditText search;
     private GestureDetector gestures;
     private boolean drawerWasAtTop;
@@ -113,9 +114,13 @@ public class MainActivity extends Activity {
         setContentView(buildUi());
         loadApps();
         if (!prefs.getBoolean("seeded", false)) seedDock();
+        if (!prefs.getBoolean("seededHome", false)) seedHome();
         refresh();
         showWidgets();
         launcherApps.registerCallback(callback);
+        if (!prefs.getBoolean("welcomed", false)) {
+            startActivity(new Intent(this, WelcomeActivity.class));
+        }
         gestures = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override
             public boolean onFling(MotionEvent a, MotionEvent b, float vx, float vy) {
@@ -136,6 +141,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        banner.setVisibility(Home.isDefault(this) ? View.GONE : View.VISIBLE);
         // Los ajustes cambiaron: se reconstruye la pantalla.
         if (settingsStamp != prefs.getInt("stamp", 0)) recreate();
     }
@@ -198,6 +204,17 @@ public class MainActivity extends Activity {
                 Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR)));
         home.addView(date);
 
+        banner = new TextView(this);
+        banner.setText("Toca aquí para usar MiPixel como launcher predeterminado");
+        banner.setTextSize(14);
+        banner.setTextColor(getColor(R.color.on_pill));
+        banner.setBackground(rounded(R.color.pill, 24));
+        banner.setPadding(dp(20), dp(14), dp(20), dp(14));
+        banner.setOnClickListener(v -> Home.request(this));
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
+        bp.setMargins(dp(16), 0, dp(16), dp(12));
+        home.addView(banner, bp);
+
         widgetList = column();
         widgetScroll = new ScrollView(this);
         widgetScroll.addView(widgetList);
@@ -258,7 +275,21 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, dp(56));
         sp.setMargins(dp(16), dp(4), dp(16), dp(8));
-        drawer.addView(search, sp);
+        LinearLayout searchRow = new LinearLayout(this);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        searchRow.addView(search, new LinearLayout.LayoutParams(0, dp(56), 1));
+        TextView gear = new TextView(this);
+        gear.setText("⚙");
+        gear.setTextSize(24);
+        gear.setGravity(Gravity.CENTER);
+        gear.setTextColor(getColor(R.color.on_pill));
+        gear.setBackground(rounded(R.color.pill, 28));
+        gear.setContentDescription("Ajustes de MiPixel");
+        gear.setOnClickListener(v -> start(new Intent(this, SettingsActivity.class)));
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(dp(56), dp(56));
+        gp.setMarginStart(dp(8));
+        searchRow.addView(gear, gp);
+        drawer.addView(searchRow, sp);
         drawerGrid = grid(drawerAdapter, 4);
         drawerGrid.setVerticalScrollBarEnabled(true);
         drawer.addView(drawerGrid, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -488,6 +519,37 @@ public class MainActivity extends Activity {
         }
         save("dock", keys);
         prefs.edit().putBoolean("seeded", true).apply();
+    }
+
+    /** Primer arranque: algunas apps habituales para que el inicio no quede vacío. */
+    private void seedHome() {
+        if (homeEntries().isEmpty()) {
+            List<String> used = saved("dock");
+            List<String> keys = new ArrayList<>();
+            String[] categories = {Intent.CATEGORY_APP_GALLERY, Intent.CATEGORY_APP_MARKET,
+                    Intent.CATEGORY_APP_CALENDAR, Intent.CATEGORY_APP_MAPS,
+                    Intent.CATEGORY_APP_EMAIL, Intent.CATEGORY_APP_CALCULATOR,
+                    Intent.CATEGORY_APP_MUSIC};
+            List<Intent> wanted = new ArrayList<>();
+            for (String c : categories) {
+                wanted.add(new Intent(Intent.ACTION_MAIN).addCategory(c));
+            }
+            wanted.add(new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS));
+            wanted.add(new Intent(android.provider.Settings.ACTION_SETTINGS));
+            for (Intent intent : wanted) {
+                ResolveInfo r = getPackageManager()
+                        .resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY);
+                if (r == null) continue;
+                for (App app : all) {
+                    if (app.component.getPackageName().equals(r.activityInfo.packageName)) {
+                        if (!used.contains(app.key) && !keys.contains(app.key)) keys.add(app.key);
+                        break;
+                    }
+                }
+            }
+            save("home", keys.subList(0, Math.min(8, keys.size())));
+        }
+        prefs.edit().putBoolean("seededHome", true).apply();
     }
 
     private void refresh() {
@@ -778,6 +840,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == Home.REQUEST && !Home.isDefault(this)) Home.openSettings(this);
         if (request != REQ_BIND && request != REQ_CONFIG) return;
         int id = prefs.getInt("pending", -1);
         if (id == -1) return;
