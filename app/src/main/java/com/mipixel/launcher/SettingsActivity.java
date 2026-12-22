@@ -86,6 +86,17 @@ public class SettingsActivity extends Activity {
         toggle("Nombres de las apps", "drawerLabels", true);
         slider("Opacidad del fondo", "drawerOpacity", 60, 100, 100, "%");
 
+        header("Información");
+        List<LauncherActivityInfo> installed = getSystemService(LauncherApps.class)
+                .getActivityList(null, Process.myUserHandle());
+        int adaptive = 0;
+        for (LauncherActivityInfo info : installed) {
+            if (Icons.load(this, info) instanceof android.graphics.drawable.AdaptiveIconDrawable) {
+                adaptive++;
+            }
+        }
+        action("MiPixel 4.1 · iconos adaptables: " + adaptive + " de " + installed.size(), () -> {});
+
         header("Sistema");
         action("Launcher predeterminado", () -> Home.request(this));
         action("Ver la bienvenida", () -> startActivity(new Intent(this, WelcomeActivity.class)));
@@ -105,7 +116,7 @@ public class SettingsActivity extends Activity {
         int size = dp(56 * prefs.getInt("iconSize", 100) / 100);
         for (int n = 0; n < Math.min(4, apps.size()); n++) {
             ImageView image = new ImageView(this);
-            image.setImageDrawable(Icons.shaped(this, prefs, apps.get(n).getIcon(0), size));
+            image.setImageDrawable(Icons.shaped(this, prefs, Icons.load(this, apps.get(n)), size));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
             lp.setMargins(dp(8), 0, dp(8), 0);
             preview.addView(image, lp);

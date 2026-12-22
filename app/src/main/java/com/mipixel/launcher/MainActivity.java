@@ -459,7 +459,7 @@ public class MainActivity extends Activity {
             app.component = info.getComponentName();
             app.key = app.component.flattenToString();
             app.label = info.getLabel().toString();
-            app.icon = shaped(info.getIcon(0));
+            app.icon = shaped(Icons.load(this, info));
             all.add(app);
             byKey.put(app.key, app);
         }
